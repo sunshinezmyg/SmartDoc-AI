@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# IDE settings
+.vscode/
+.idea/
+
+# Local Config (VERY IMPORTANT)
+# 忽略存储了 API Key 的配置文件
+config.json
+
+# Output files
+*.docx
+*.log
+
+# Streamlit
+.streamlit/
