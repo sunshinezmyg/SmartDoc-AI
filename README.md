@@ -17,7 +17,7 @@ SmartDoc AI 是一个基于 Python 的智能文档排版引擎。它利用 LLM (
 
 1.  **克隆项目**
     ```bash
-    git clone https://github.com/YourUsername/SmartDoc-AI.git
+    git clone https://github.com/sunshinezmyg/SmartDoc-AI.git
     cd SmartDoc-AI
     ```
 
@@ -41,10 +41,13 @@ SmartDoc AI 是一个基于 Python 的智能文档排版引擎。它利用 LLM (
 
 ## 📂 项目结构
 
-*   `app.py`: Streamlit 前端主程序。
-*   `render_engine.py`: 封装 `python-docx` 的底层渲染逻辑。
-*   `llm_parser.py`: 负责与 LLM 交互和 JSON 数据清洗。
-*   `utils.py`: 文件读取与样式提取工具集。
+*   `app.py`: Streamlit 前端主程序入口。
+*   `smartdoc/`: 核心源码包
+    *   `__init__.py`: 包定义与导出。
+    *   `render_engine.py`: 封装 `python-docx` 的底层渲染逻辑。
+    *   `llm_parser.py`: 负责与 LLM 交互和 JSON 数据清洗。
+    *   `utils.py`: 文件读取与样式提取工具集。
+*   `requirements.txt`: 项目依赖列表。
 
 ## License
 
