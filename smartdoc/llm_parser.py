@@ -50,20 +50,29 @@ def parse_text_with_llm(raw_text: str, api_key: str = None, base_url: str = None
 
     【核心原则】
     1. **严禁修改原文**：输出 JSON 中的 "content" 字段必须与用户输入的对应文本完全一致，禁止任何形式的摘要、润色、纠错或删减。
-    2. **完整性**：必须包含原文的所有信息，不要遗漏任何段落。
+    2. **严格顺序**：输出的 JSON 数组元素必须严格按照原文的段落/表格/公式出现顺序排列，绝不可打乱顺序或归类聚合。
+    3. **完整性**：必须包含原文的所有信息，不要遗漏任何段落、表格或公式。
+    4. **JSON 格式安全**：
+       - 内容中的反斜杠 `\` 必须转义为 `\\\\`。
+       - 内容中的双引号 `"` 必须转义为 `\\"`。
+       - 确保所有字符串均符合 JSON 标准。
 
     请识别以下内容元素，并映射为对应的 type：
     1. "title": 文档的主标题（通常位于开头，概括全文）。
     2. "heading": 章节标题。必须包含 "level" 字段 (整数 1-3)。
     3. "paragraph": 普通正文段落。
     4. "list_item": 列表项（无序或有序列表）。
+    5. "table": 表格数据。必须包含 "rows" 字段，二维数组格式 (List of List of Strings)。
+       - **特别说明**：遇到 Markdown 格式表格（即包含 `|` 分隔符的文本块）时，必须解析为 `table` 类型，严禁保留为 `paragraph`。
+    6. "formula": 数学公式，内容必须是标准 LaTeX 格式（不含首尾的 $ 符号）。
 
     输出格式要求：
     - 必须且只能输出一个 JSON 数组 (List of Objects)。
     - JSON 对象字段：
       - "type": (string) 上述类型之一。
-      - "content": (string) 文本内容（必须是原文的逐字副本）。
+      - "content": (string) 文本内容。对于 formula 类型，此处为 LaTeX 代码。
       - "level": (int, 可选) 仅当 type 为 heading 时必须存在。
+      - "rows": (List[List[str]], 可选) 仅当 type 为 table 时必须存在。代表表格的行与列。
     
     防御性指令：
     - 不要包含任何 Markdown 代码块标记（如 ```json 或 ```）。
@@ -113,12 +122,66 @@ def parse_text_with_llm(raw_text: str, api_key: str = None, base_url: str = None
             print("[LLM Parser] 解析失败: LLM 返回的不是 JSON 列表。")
             return []
             
+        # Post-process
+        data = _post_process_markdown_tables(data)
         return data
 
     except json.JSONDecodeError as e:
         print(f"[LLM Parser] JSON 解码失败: {e}")
-        print(f"[LLM Parser] 原始返回内容 (前100字符): {result_content[:100]}...")
-        return []
+        # 尝试自动修复转义字符问题
+        try:
+            # 查找所有不合法的转义序列 (即 \ 后面不是 " \ / b f n r t u)
+            # 这是一个常见的 LLM JSON 生成错误，特别是处理 Windows 路径或 LaTeX 公式时
+            fixed_content = re.sub(r'\\(?![/u"\\bfnrt])', r'\\\\', result_content)
+            data = json.loads(fixed_content)
+            print(f"[LLM Parser] 自动修复 JSON 转义成功。")
+            
+            # Post-process
+            data = _post_process_markdown_tables(data)
+            return data
+        except Exception as e2:
+            print(f"[LLM Parser] 自动修复失败: {e2}")
+            print(f"[LLM Parser] 原始返回内容 (前100字符): {result_content[:100]}...")
+            return []
+
+def _post_process_markdown_tables(data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    后处理：检查是否有被误识别为 paragraph 的 Markdown 表格，并进行转换。
+    """
+    for i, item in enumerate(data):
+        if item.get('type') == 'paragraph':
+            content = item.get('content', '').strip()
+            # 简单判定：包含换行且每行都包含 | (至少2行)
+            lines = [l.strip() for l in content.split('\n') if l.strip()]
+            
+            if len(lines) >= 2 and all('|' in line for line in lines):
+                try:
+                    rows = []
+                    for line in lines:
+                        # 去掉首尾可能的 |
+                        cleaned_line = line.strip()
+                        if cleaned_line.startswith('|'): cleaned_line = cleaned_line[1:]
+                        if cleaned_line.endswith('|'): cleaned_line = cleaned_line[:-1]
+                        
+                        # 分割单元格
+                        cells = [c.strip() for c in cleaned_line.split('|')]
+                        
+                        # 忽略 Markdown 分隔行 (如 ---|--- 或 :---:)
+                        # 特征：只包含 - : | 空格
+                        if re.match(r'^[\s\-\:|]+$', line):
+                            continue
+                            
+                        rows.append(cells)
+                    
+                    if len(rows) >= 1:
+                        data[i] = {
+                            "type": "table", 
+                            "rows": rows
+                        }
+                        print(f"[LLM Parser] Post-process: Detected missed Markdown table.")
+                except Exception as ex:
+                    print(f"[LLM Parser] Table post-process warning: {ex}")
+    return data
 
 def generate_summary(raw_text: str, api_key: str = None, base_url: str = None, model: str = "gpt-3.5-turbo") -> str:
     """
